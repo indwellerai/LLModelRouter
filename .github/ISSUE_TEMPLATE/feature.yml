@@ -1,0 +1,33 @@
+name: Feature request
+description: Propose a change for a specific workload.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Send suspected vulnerabilities privately following SECURITY.md.
+        Omit credentials, addresses, raw logs, configs and real prompts or responses.
+  - type: textarea
+    id: detail-0
+    attributes:
+      label: "Use case"
+    validations:
+      required: true
+  - type: textarea
+    id: detail-1
+    attributes:
+      label: "Desired behavior"
+    validations:
+      required: true
+  - type: textarea
+    id: detail-2
+    attributes:
+      label: "Alternatives considered"
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Public information
+      options:
+        - label: I removed private data and credentials.
+          required: true

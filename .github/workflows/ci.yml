@@ -1,0 +1,56 @@
+# Runs the release checks on every push and pull request. Read-only: it
+# builds and tests, it never deploys.
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          # The newest 1.27 patch; go.mod's `go` line (and tools/check.sh) set
+          # the oldest a release may use.
+          go-version: "1.27.x"
+      - name: Check public documentation
+        run: python3 tools/check-docs.py
+      - name: gofmt
+        run: test -z "$(gofmt -l .)"
+      - name: vet (linux, windows)
+        run: go vet ./... && GOOS=windows go vet ./...
+      - name: test with the race detector
+        run: go test -race -count=1 ./...
+      - name: build the deployment binary (linux/arm64)
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /dev/null .
+      - name: fuzz smoke (10s per target, every package)
+        run: tools/fuzz.sh 10
+  vuln:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: "1.27.x"
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
+      # The source scan above uses the newest 1.27 patch; the image is built by
+      # the Dockerfile's pinned Go, so the binary it ships is scanned too.
+      - name: govulncheck the Docker image's binary
+        run: |
+          docker build --target build -t llmodelrouter-build .
+          docker create --name mr llmodelrouter-build
+          docker cp mr:/llmodelrouter ./llmodelrouter-image
+          go version ./llmodelrouter-image
+          go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 -mode=binary ./llmodelrouter-image
+  # The public edge (the proxy's pinned Caddy image), scanned on its own: an
+  # advisory in it fails unless deploy/caddy-waivers.txt accepts it, until a
+  # review-by date (engineering audit, SUPPLY-002).
+  edge-vuln:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: "1.27.x"
+      - run: tools/edge-scan.sh

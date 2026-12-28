@@ -1,0 +1,14 @@
+Alpine ca-certificates-bundle 20261020-r0
+Package license declaration: MPL-2.0 AND MIT
+/etc/ssl/certs/ca-certificates.crt SHA-256:
+5961c0a3c65459931c023e0075c09733f09aea4ca439cb85bc4a08bb4f3f568b
+
+The Mozilla NSS certificate data is available under MPL 2.0 (MPL-2.0.txt).
+Source including certdata.txt and generation scripts:
+https://gitlab.alpinelinux.org/alpine/ca-certificates/-/archive/20261020/ca-certificates-20261020.tar.bz2
+Alpine packaging recipe:
+https://gitlab.alpinelinux.org/alpine/aports/-/blob/1c5642bff0a86736a8ae3a78f13977867add64ff/main/ca-certificates/APKBUILD
+
+The scratch image copies the certificate data only. Alpine's MIT-licensed
+c_rehash.c (Copyright (c) 2013-2014 Timo Teräs) and its update utilities
+are not installed in this image.

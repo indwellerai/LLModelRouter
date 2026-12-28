@@ -1,0 +1,38 @@
+name: llmodelrouter
+services:
+  llmodelrouter:
+    build: .
+    image: local/llmodelrouter:latest
+    container_name: llmodelrouter
+    restart: unless-stopped
+    user: "${LLMODELROUTER_UID:-1000}:${LLMODELROUTER_GID:-1000}"
+    # Host networking: the router sees each client's real IP (Docker's port
+    # proxy would show IPv6 and localhost clients as one gateway address, which
+    # the failed-auth throttle would then treat as a single client). It listens
+    # on the host's port from config.json "listen" (default :4000).
+    network_mode: host
+    environment:
+      TZ: America/Los_Angeles  # day boundaries on the dashboard
+      LLMODELROUTER_CONFIG: /app/config.json
+    env_file:
+      - path: .env             # optional: secrets referenced as "env:NAME" in config.json
+        required: false
+    volumes:
+      - ./:/app                # a directory, not single files: config.json, keys.json and data/ are replaced
+                               # by atomic rename, which needs the directory writable (the image itself is
+                               # read-only scratch; default UID and GID are 1000)
+    # The router sets Go's memory limit to 85% of this (memlimit.go) and warns
+    # at startup when it is under 2 x max_buffered_mb + 500 MB.
+    mem_limit: ${LLMODELROUTER_MEM_LIMIT:-2g}
+    stop_grace_period: 130s    # above the router's worst-case shutdown (98 s: see cmdServe), so it isn't killed mid-save
+    healthcheck:
+      test: ["CMD", "/llmodelrouter", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"        # one line per request; rotate so logs can't fill the disk
+        max-file: "3"

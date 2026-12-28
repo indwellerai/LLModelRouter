@@ -1,0 +1,30 @@
+# Caddy in front of llmodelrouter (docs/production.md). Started by
+# deploy/proxy-setup.sh (gw proxy), which writes proxy/Caddyfile first:
+#
+#   docker compose -f deploy/proxy.compose.yml -p llmodelrouter-proxy up -d
+#
+# Paths are relative to this file: the project's proxy/ directory holds the
+# Caddyfile, Caddy's certificates and keys (data/: keep it, or certificates
+# are requested again) and the access logs.
+name: llmodelrouter-proxy
+services:
+  proxy:
+    # Pinned by digest; deploy/proxy-setup.sh validates with the same one (a
+    # test checks). 2.11.9: 2.10.2 (Go 1.25.0) had HTTP/2 and reverse-proxy
+    # advisories (principal audit, SUPPLY-002).
+    image: caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
+    container_name: llmodelrouter-proxy
+    restart: unless-stopped
+    # Host networking, like the router: Caddy reaches it on 127.0.0.1:4000, and
+    # the router sees Caddy as 127.0.0.1 (trusted_proxies).
+    network_mode: host
+    volumes:
+      - ../proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../proxy/data:/data
+      - ../proxy/config:/config
+      - ../proxy/logs:/var/log/caddy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

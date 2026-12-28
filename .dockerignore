@@ -1,0 +1,26 @@
+# Allow-list: send the build only what the Dockerfile copies (go.mod, *.go,
+# internal/, web/). Everything else, including config.json, keys.json, .env,
+# data/, proxy/ (Caddy's root-owned state) and backups, stays out of the context.
+*
+!go.mod
+!*.go
+!internal/
+# Unit tests and saved fuzz inputs are unnecessary for the production build.
+**/*_test.go
+**/testdata/
+!web/app.css
+!web/app.js
+!web/charts.js
+!web/dom.js
+!web/favicon.svg
+!web/index.html
+!web/me.html
+!web/me.js
+!web/theme.js
+!LICENSE
+!NOTICE
+!THIRD_PARTY_NOTICES.md
+!licenses/Unicode.txt
+!licenses/MPL-2.0.txt
+!licenses/CA-BUNDLE.txt
+!tools/go-notices.sh

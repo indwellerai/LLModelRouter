@@ -1,0 +1,27 @@
+name: Verify packages
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go mod verify && go vet ./... && go test -race -count=1 ./...
+      - run: python3 tools/release.py --require-clean
+      - name: Check digests and native revision
+        working-directory: dist
+        run: |
+          sha256sum -c SHA256SUMS
+          tar -xzf llmodelrouter-v*-linux-amd64.tar.gz
+          ./llmodelrouter-v*-linux-amd64/llmodelrouter version --json | jq -e --arg rev "$GITHUB_SHA" '.revision == $rev'
+      - name: Verify image
+        run: |
+          docker build --iidfile "$RUNNER_TEMP/image" .
+          docker run --rm --network none "$(cat "$RUNNER_TEMP/image")" version --json

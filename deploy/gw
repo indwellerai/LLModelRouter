@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+# gw — day-to-day helper for a Docker Compose deployment of llmodelrouter.
+# Install: copy to ~/.local/bin/gw and chmod +x. Set MR_DIR if the project isn't in ~/llmodelrouter.
+set -euo pipefail
+MR_DIR="${MR_DIR:-$HOME/llmodelrouter}"
+MR_PORT="${MR_PORT:-4000}"
+cd "$MR_DIR"
+dc() { docker compose "$@"; }
+# health prints the router's /health JSON (HTTP, or HTTPS when tls_cert is set).
+# Only a health body counts: a TLS listener answers plain HTTP with a 400
+# (curl still exits 0), and HTTPS must then be tried. A draining router's
+# 503 carries a health body, so it counts.
+health() {
+  local out
+  for try in "http" "https"; do
+    out=$(curl -sk -m 3 "$try://localhost:$MR_PORT/health" 2>/dev/null) || continue
+    case "$out" in *'"status"'*) printf '%s\n' "$out"; return 0 ;; esac
+  done
+  return 0
+}
+# wait_idle waits (up to 10 min) until no requests are in flight, so a restart
+# doesn't cut off long model answers. A router that isn't running has nothing
+# in flight; one that runs but can't say how busy it is counts as unknown, not
+# idle: after 3 tries gw stops rather than restart blind (GW_FORCE=1 overrides).
+wait_idle() {
+  if [ -z "$(docker ps -q --filter name=^llmodelrouter$ --filter status=running)" ]; then
+    return 0
+  fi
+  unknown=0
+  for i in $(seq 1 120); do
+    n=$(health | grep -o '"inflight":[0-9]*' | cut -d: -f2 || true)
+    if [ -z "$n" ]; then
+      unknown=$((unknown + 1))
+      if [ "$unknown" -ge 3 ]; then
+        if [ "${GW_FORCE:-}" = 1 ]; then echo "router state unknown; GW_FORCE=1, restarting anyway"; return 0; fi
+        echo "can't read localhost:$MR_PORT/health, so open requests are unknown; not restarting (GW_FORCE=1 to override)" >&2
+        exit 1
+      fi
+      sleep 5
+      continue
+    fi
+    unknown=0
+    [ "$n" = 0 ] && return 0
+    [ "$i" = 1 ] && echo "waiting for $n open request(s) to finish (up to 10 min; Ctrl-C to cancel)..."
+    sleep 5
+  done
+  echo "still busy after 10 min; restarting anyway"
+}
+mr() { docker exec llmodelrouter /llmodelrouter "$@"; }
+# edge_check warns when the proxy (gw proxy) runs a Caddyfile made from an
+# older deploy/Caddyfile.example (a router update doesn't apply it: gw proxy
+# does), or one with request_body while this Caddy's waiver for
+# GO-2026-6859 stands (engineering audit,
+# SUPPLY-002). Only a warning: the router's own update goes on.
+edge_check() {
+  [ -f proxy/Caddyfile ] && [ -f deploy/Caddyfile.example ] || return 0
+  python3 - <<'PY' || true
+import hashlib, re, sys
+want = hashlib.sha256(open("deploy/Caddyfile.example", "rb").read()).hexdigest()
+text = open("proxy/Caddyfile").read()
+m = re.match(r"# rendered from deploy/Caddyfile.example sha256:([0-9a-f]{64})", text)
+if not m or m.group(1) != want:
+    print("gw: WARNING: the proxy runs a Caddyfile made from an older deploy/Caddyfile.example;"
+          " apply the current one with gw proxy and the proxy's address (gw proxy --local NAME, or gw proxy DOMAIN)", file=sys.stderr)
+code = "\n".join(line.split("#", 1)[0] for line in text.splitlines())
+try:
+    waivers = open("deploy/caddy-waivers.txt").read()
+except OSError:
+    waivers = ""
+if "request_body" in code and re.search(r"^GO-2026-6859\b", waivers, re.M):
+    print("gw: WARNING: proxy/Caddyfile has request_body, which can crash this Caddy (GO-2026-6859, deploy/caddy-waivers.txt);"
+          " apply the current template with gw proxy", file=sys.stderr)
+PY
+}
+case "${1:-}" in
+  start|up) dc up -d ;;
+  stop)     dc stop ;;
+  restart)  dc restart ;;
+  rebuild)  DOCKER_BUILDKIT=0 dc build && wait_idle && dc up -d && edge_check ;;   # after updating the source (BUILDKIT=0: works without buildx)
+  status)   dc ps; health; echo; edge_check ;;   # dc ps shows (healthy) from the Docker healthcheck
+  logs)     dc logs -f --tail 100 ;;
+  edit)     "${EDITOR:-nano}" "$MR_DIR/config.json" ;;  # hot-reloads within 2s
+  key)      shift; mr key "$@" ;;                        # gw key add NAME | gw key list | gw key revoke NAME | gw key rotate NAME [-grace 24h]
+  proxy)    shift; exec "$MR_DIR/deploy/proxy-setup.sh" "$@" ;;  # gw proxy --local | DOMAIN | --status | --stop (docs/production.md)
+  admin)    grep -o '"admin_key": *"[^"]*"' config.json ;;
+  backup)   # gw backup: live, while the router runs (each file whole, not one snapshot).
+            # gw backup --consistent: stops the router first (after its open requests),
+            # so usage, the priced-work ledger, keys and config are from one moment.
+            # A router this stopped is started again however the backup ends (a
+            # failed archive or marker, Ctrl-C): the trap below.
+            # The state directory the router uses (config.json's data_dir, as the
+            # container sees it: the project is /app there), not a fixed ./data:
+            # a leftover data/ would otherwise be archived instead.
+            ddir=$(python3 - <<'PY'
+import json, os, sys
+try:
+    d = (json.load(open("config.json")).get("data_dir") or "data").rstrip("/")
+except FileNotFoundError:
+    d = "data"  # no config.json here (yet): the default
+if d == "/app" or d.startswith("/app/"):
+    d = d[len("/app/"):] if d != "/app" else "."
+elif d.startswith("/"):
+    sys.exit("gw: data_dir %s is outside the project directory (the container only sees /app): back it up yourself" % d)
+d = os.path.normpath(d)
+if d == "." or d.startswith(".."):
+    sys.exit("gw: data_dir %s isn't a directory inside the project: back it up yourself" % d)
+print(d)
+PY
+) || exit 1
+            # While the router runs, the directory it actually uses: a data_dir
+            # edit applies only at restart, so config.json can already name
+            # another (existing) one, and archiving that would leave out the
+            # live keys, usage and ledger. Checked before a
+            # --consistent stop, whose restart would switch directories.
+            running=$(docker ps -q --filter name=^llmodelrouter$ --filter status=running 2>/dev/null || true)
+            if [ -n "$running" ]; then
+              # Both streams captured, without a file (a
+              # predictable /tmp name could be a planted link): on success the
+              # output is the directory alone; otherwise it ends with why.
+              rc=0
+              out=$(mr datadir -pending 2>&1) || rc=$?
+              applied=$out why=$out
+              [ "$rc" = 3 ] && { applied=${out%%$'\n'*}; why=${out#*$'\n'}; }
+              case "$rc" in
+                0) case "$applied" in
+                     /app) echo "gw: the router's data directory is the project directory itself; back it up yourself" >&2; exit 1 ;;
+                     /app/*) ddir=${applied#/app/} ;;
+                     *) echo "gw: the router's data directory $applied is outside the project directory; back it up yourself" >&2; exit 1 ;;
+                   esac ;;
+                3) echo "gw: $why" >&2
+                   echo "gw: not backing up while that data_dir change waits: restart the router (gw restart) or undo the edit, then run gw backup again" >&2
+                   exit 1 ;;
+                *) if printf '%s' "$why" | grep -q 'unknown command "datadir"'; then
+                     :   # a router from earlier builds: config.json's data_dir, as before
+                   else
+                     echo "gw: $why" >&2
+                     echo "gw: not backing up a directory the running router may not use" >&2
+                     exit 1
+                   fi ;;
+              esac
+            fi
+            [ -d "$ddir" ] || { echo "gw: the data directory $ddir (data_dir) doesn't exist; nothing to back up" >&2; exit 1; }
+            mode=live
+            if [ "${2:-}" = "--consistent" ]; then
+              mode=consistent
+              if [ -n "$running" ]; then
+                wait_idle
+                restart() {
+                  dc up -d >/dev/null || echo "gw: the backup is done, but starting the router again failed: run gw start" >&2
+                }
+                trap restart EXIT
+                trap 'exit 130' INT TERM
+                dc stop
+              fi
+            fi
+            # A name of its own (seconds and this run's pid): a second backup in
+            # the same minute keeps the first. Written to a temp file, checked,
+            # then renamed: a failed or interrupted one leaves no partial archive.
+            f="$HOME/llmodelrouter-backups/llmodelrouter-$(date +%F-%H%M%S)-$$-$mode.tgz"
+            mkdir -p -m 700 "$HOME/llmodelrouter-backups"
+            tmp=$(mktemp "$HOME/llmodelrouter-backups/.partial.XXXXXX")
+            # backup-manifest.json: when the backup started (before any file
+            # is read), so the restore drill knows which days were complete
+            # in the router's own calendar, not the host's date in the name
+            # (engineering audit, DEPLOY-006).
+            mdir=$(mktemp -d "$HOME/llmodelrouter-backups/.manifest.XXXXXX")
+            python3 -c 'import json, sys, time
+t = time.time()
+print(json.dumps({"time_unix": int(t), "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t)), "mode": sys.argv[1]}))' "$mode" > "$mdir/backup-manifest.json"
+            # The Batch API's files (data_dir/files: uploaded inputs and results,
+            # up to gigabytes, deleted after batches.retention_days) aren't
+            # archived; the batch records are.
+            if ! (umask 077 && tar czf "$tmp" --exclude="$ddir/files" config.json "$ddir" $( [ -f .env ] && echo .env ) -C "$mdir" backup-manifest.json) || ! gzip -t "$tmp"; then   # holds secrets: owner-only; .env holds the env: ones
+              rm -f "$tmp"; rm -rf "$mdir"
+              echo "gw: the backup failed; no archive was written" >&2
+              exit 1
+            fi
+            rm -rf "$mdir"
+            mv "$tmp" "$f"
+            # The advisor's "no recent backup" check reads the marker; a backup
+            # that worked isn't failed for want of one.
+            printf '{"time":"%s","file":"%s","mode":"%s","data_dir":"%s"}\n' "$(date -u +%FT%TZ)" "$f" "$mode" "$ddir" > "$ddir/last-backup.json" ||
+              echo "gw: backup written to $f, but $ddir/last-backup.json couldn't be updated" >&2
+            # Old archives: the newest GW_BACKUP_KEEP are kept (60 by default; 0
+            # keeps them all). Only after this one is written and checked.
+            keep="${GW_BACKUP_KEEP:-60}"
+            if [ "$keep" -gt 0 ] 2>/dev/null; then
+              ls -t "$HOME"/llmodelrouter-backups/llmodelrouter-*.tgz | sed -n "$((keep + 1)),\$p" | while read -r old; do
+                rm -f -- "$old" && echo "gw: removed old backup $(basename "$old") (GW_BACKUP_KEEP=$keep)"
+              done
+            fi
+            ls -la "$HOME/llmodelrouter-backups" | tail -3 ;;
+  *) echo "gw {start|stop|restart|rebuild|status|logs|edit|key ...|admin|backup [--consistent]|proxy ...}" ;;
+esac

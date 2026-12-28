@@ -1,0 +1,40 @@
+# Advisories accepted in the pinned Caddy image (deploy/proxy.compose.yml),
+# checked by tools/edge-scan.sh: govulncheck -mode=binary on its caddy binary,
+# for each platform. A match not listed here fails the scan, and so does a
+# line past its review-by date. The waivers are for this digest only: a new
+# pin is scanned and the list reviewed again (a test checks the digest).
+# (the engineering audit's SUPPLY-002.)
+#
+# Caddy 2.11.9 is the newest release (2026-12-02); its official image is built
+# with Go 1.27.3 (the 2026-12-11 rebuild of the tag too).
+# Each line: ID, review-by date, then why it's accepted.
+#
+# Reviewed again 2026-12-27: still no newer Caddy release, and the
+# official 2.11.9 image is still Go 1.27.3. edge-scan found the same 18
+# advisories and no new one. Each reason below was checked against
+# deploy/Caddyfile.example and a locally rendered proxy/Caddyfile (the
+# template plus `tls internal`): no request_body, templates, encode, tracing,
+# acme_server or pki directives, no proxy environment for Caddy, and its only
+# backend is the router on 127.0.0.1:4000. Review-by moved to 2027-02-15: by
+# then, pin a Go 1.27.5 (or newer Caddy) image if one exists, or review again.
+#
+# digest: sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
+
+GO-2026-6859 review-by 2027-02-15 net/http (Go 1.27.3, fixed in 1.27.4): HTTP/1 server crash from a MaxBytesReader header race. Our Caddyfile avoids this path because its request_body limit (the MaxBytesReader on public bodies) was removed, and the router bounds bodies itself (max_body_mb, built on Go 1.27.4). A test keeps request_body out of deploy/Caddyfile.example while this line stands. Impact if reached: availability (Caddy exits and restarts), not disclosure.
+GO-2026-6860 review-by 2027-02-15 x/net/html: quadratic text-node coalescing. The Caddyfile parses no HTML (no templates, no html filters); linked, not called by our handlers.
+GO-2026-6866 review-by 2027-02-15 x/net/html: raw-text namespace check when rendering. As GO-2026-6860: no HTML rendering in the Caddyfile.
+GO-2026-6865 review-by 2027-02-15 klauspost/compress zstd: panic on two-block frames (decoder). The Caddyfile has no encode or decode directive, and the reverse proxy passes bodies through without decompressing.
+GO-2026-6974 review-by 2027-02-15 otel/sdk: attribute length limit bypass. Tracing isn't enabled (no tracing directive), so no spans are made.
+GO-2026-6975 review-by 2027-02-15 otel: W3C baggage parsing amplification. Only the tracing handler parses baggage; tracing isn't enabled.
+GO-2026-5932 review-by 2027-02-15 x/crypto/openpgp is unmaintained. Linked by a Caddy dependency; nothing in our configuration signs or verifies OpenPGP.
+GO-2026-7037 review-by 2027-02-15 net/http, mime/multipart (Go 1.27.3, fixed in 1.27.5): allocations parsing crafted Content-Type / Content-Disposition parameters. Caddy parses no client form or multipart body here (path matchers only, no request_body, bodies passed through); the response headers it reads come from our router. Reviewed (the engineering audit's SUPPLY-001).
+GO-2026-7038 review-by 2027-02-15 encoding/json (Go 1.27.3, fixed in 1.27.5): error allocations decoding crafted JSON. Caddy decodes no client JSON here (bodies are proxied as bytes); its JSON inputs are its own config and the ACME CA's answers.
+GO-2026-7039 review-by 2027-02-15 mime/multipart (Go 1.27.3, fixed in 1.27.5): a long Content-Disposition pinned in memory. As GO-2026-7037: no multipart parsing in this Caddyfile.
+GO-2026-7049 review-by 2027-02-15 net/http client (Go 1.27.3, fixed in 1.27.5): connections to an https:// proxy pooled under the target. Needs an https:// HTTPS_PROXY; deploy/proxy.compose.yml sets no proxy environment, and the upstream is 127.0.0.1.
+GO-2026-7051 review-by 2027-02-15 net/http client, x/net/idna (Go 1.27.3, fixed in 1.27.5): CPU converting a long invalid Unicode hostname. Caddy's outbound hosts are fixed by configuration (127.0.0.1, the ACME CA); a client's Host isn't converted.
+GO-2026-7052 review-by 2027-02-15 net/http, x/net/http2 (Go 1.27.3, fixed in 1.27.5): CPU forwarding very many trailers from a malicious backend. The only backend is our router, which sends no trailers.
+GO-2026-6824 review-by 2027-02-15 go-chi middleware.SupressNotFound: route context mutation. Linked through smallstep's CA API, served only with acme_server / pki routes, which this Caddyfile doesn't have (a test checks).
+GO-2026-6810 review-by 2027-02-15 go-jose v3: CPU parsing a JWK with a crafted RSA key. go-jose here is smallstep's (tls internal, acme_server); it parses JWKs from ACME clients only under acme_server, which this Caddyfile doesn't have (a test checks). Caddy's own ACME client talks to the CA it's configured for.
+GO-2026-6811 review-by 2027-02-15 go-jose v3: panic decrypting CBC-HMAC ciphertext. As GO-2026-6810: no JWE from clients without acme_server.
+GO-2026-6812 review-by 2027-02-15 go-jose v3: stack exhaustion on deeply nested JSON. As GO-2026-6810: no JOSE input from clients without acme_server.
+GO-2026-6813 review-by 2027-02-15 go-jose v3: GO-2026-6811 and GO-2026-6812 together. As GO-2026-6810.

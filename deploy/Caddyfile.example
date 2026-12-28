@@ -1,0 +1,64 @@
+# Caddy in front of llmodelrouter for callers on the internet (docs/production.md).
+#
+# Run Caddy on the same host as the router (both with host networking, or
+# Caddy installed on the host). Caddy gets and renews the TLS certificate for
+# DOMAIN itself: ports 80 and 443 must reach it, and DOMAIN's DNS must point
+# here. Only the client API and /health are published; the dashboard, the
+# admin API, /metrics and /ready stay on the LAN (http://HOST:4000).
+#
+# In config.json set "trusted_proxies": ["127.0.0.1", "::1"], so the router
+# reads the client's address from the X-Forwarded-For Caddy adds (failed-auth
+# throttling counts per real client, not per proxy).
+#
+# deploy/proxy-setup.sh writes a copy of this file with the address filled in
+# and runs Caddy for you (gw proxy). By hand:
+#
+#   DOMAIN=llm.example.com caddy run --config deploy/Caddyfile.example
+#
+# UPSTREAM (default 127.0.0.1:4000) is where the router listens.
+
+{$DOMAIN} {
+	# TLS: a public name gets a Let's Encrypt certificate. (proxy-setup.sh
+	# --local puts "tls internal" here: Caddy's own CA, for testing on a LAN.)
+
+	# What the router serves to the internet: the OpenAI-compatible API, its
+	# liveness check, and the key holder's own usage page with its static
+	# files. Everything else (/, the dashboard at /ui/ and
+	# app.js, /admin/..., /metrics) is 404 here, /ready too:
+	# it scans every model on each call outside inference admission, so it's
+	# for load balancers and monitoring on the LAN.
+	@public path /v1 /v1/* /health /ui/me.html /ui/me.js /ui/app.css /ui/dom.js /ui/charts.js /ui/theme.js /ui/favicon.svg
+	handle @public {
+		# Request bodies are bounded by the router, not here: max_body_mb
+		# (64 by default) in size, and in time between reads and in total
+		# (max_upload_seconds). There's no request_body limit
+		# here: Caddy 2.11.9 is built with Go 1.27.3, whose MaxBytesReader
+		# (what request_body uses) can crash the server (GO-2026-6859,
+		# deploy/caddy-waivers.txt). Don't add it back while that waiver stands.
+		reverse_proxy {$UPSTREAM:127.0.0.1:4000} {
+			# Streams (SSE) go out event by event, not buffered.
+			flush_interval -1
+			transport http {
+				# Long answers: the router's own limits (max_request_seconds,
+				# max_generation_seconds, stream_idle_seconds) end them; the
+				# proxy doesn't cut them off first.
+				response_header_timeout 0
+				read_timeout 0
+				write_timeout 0
+			}
+		}
+	}
+	handle {
+		respond 404
+	}
+
+	# No compression: it would hold back streamed events.
+
+	log {
+		output file /var/log/caddy/llmodelrouter-access.log {
+			roll_size 10MiB
+			roll_keep 5
+		}
+		format json
+	}
+}

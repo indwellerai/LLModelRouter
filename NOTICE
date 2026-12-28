@@ -1,0 +1,22 @@
+LLModelRouter
+Copyright 2026 Indweller AI
+SPDX-License-Identifier: AGPL-3.0-only
+
+LLModelRouter is free software. You may redistribute it and modify it under
+the GNU Affero General Public License, version 3 only, as published by the
+Free Software Foundation. See LICENSE for the full terms. LLModelRouter
+comes without any warranty, including the implied warranties of
+merchantability and fitness for a particular purpose.
+
+If LLModelRouter helps power your product, we would appreciate this credit
+in your documentation, About page or public acknowledgments.
+
+    Powered by LLModelRouter from Indweller AI
+
+This request is voluntary and adds no conditions to the GNU AGPL.
+
+For alternative commercial terms, contact Indweller AI at
+hello@indweller.ai. Alternative terms require a separate agreement.
+
+This distribution includes software developed by the Go Authors.
+See THIRD_PARTY_NOTICES.md for component licenses and sources.

@@ -1,0 +1,31 @@
+{
+  "listen": ":4000",
+  "admin_key": "env:LLMODELROUTER_ADMIN_KEY",
+  "require_limits": true,
+  "max_generation_seconds": 900,
+  "max_request_seconds": 1200,
+  "strict_state": true,
+  "media_urls": "none",
+  "queue_seconds": 30,
+  "error_detail": "class",
+  "log_format": "json",
+  "usage_retention_months": 24,
+  "models": [
+    {
+      "name": "chat",
+      "max_output_tokens": 16384,
+      "max_prompt_tokens": 100000,
+      "fallbacks": ["chat-small"],
+      "backends": [
+        { "url": "http://gpu-1:8000/v1", "max_concurrent": 16, "context_tokens": 131072, "resource_group": "gpu-1" }
+      ]
+    },
+    {
+      "name": "chat-small",
+      "max_output_tokens": 8192,
+      "backends": [
+        { "url": "http://gpu-2:9000/v1", "max_concurrent": 4, "context_tokens": 32768, "unsupported": ["vision"] }
+      ]
+    }
+  ]
+}

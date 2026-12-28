@@ -1,0 +1,30 @@
+# systemd unit for running the llmodelrouter binary directly (without Docker).
+# Install: sudo cp llmodelrouter /usr/local/bin/ && sudo cp deploy/llmodelrouter.service /etc/systemd/system/
+#          sudo useradd --system --home /var/lib/llmodelrouter --create-home llmodelrouter
+#          sudo -u llmodelrouter llmodelrouter init -config /var/lib/llmodelrouter/config.json
+#          sudo systemctl enable --now llmodelrouter
+[Unit]
+Description=LLModelRouter — OpenAI-compatible model router
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=llmodelrouter
+WorkingDirectory=/var/lib/llmodelrouter
+Environment=LLMODELROUTER_CONFIG=/var/lib/llmodelrouter/config.json
+# Secrets referenced as "env:NAME" in config.json:
+EnvironmentFile=-/var/lib/llmodelrouter/.env
+ExecStart=/usr/local/bin/llmodelrouter serve
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=2
+# Above the worst-case shutdown (60s drain + 5s + 5s outages + 10s logs); the default 90s is too short.
+TimeoutStopSec=130
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/llmodelrouter
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

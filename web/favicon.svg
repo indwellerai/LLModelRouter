@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>LLModelRouter</title>
+  <rect width="128" height="128" rx="26" fill="#fff"/>
+  <g fill="#0014be">
+    <path d="M22 64h25C68 64 65 43 88 43h18M47 64C68 64 65 85 88 85h18"
+          fill="none" stroke="#0014be" stroke-width="11" stroke-linecap="round"/>
+    <circle cx="22" cy="64" r="11"/>
+    <circle cx="106" cy="43" r="11"/>
+    <circle cx="106" cy="85" r="11"/>
+  </g>
+</svg>

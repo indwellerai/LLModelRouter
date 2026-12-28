@@ -1,0 +1,47 @@
+# Build output
+/llmodelrouter
+*.test
+
+# Local state and secrets: never commit these
+/data/
+/config.json
+/.config.json.applied
+/keys.json
+.env
+/proxy/
+.claude/settings.local.json
+
+# OS noise
+.DS_Store
+/tools/loadtest/loadtest
+
+# Local development, backups and staging
+/dev/
+/llmodelrouter-*.tgz
+/state.tgz
+/llmodelrouter-backups/
+/.venv/
+
+# Private keys and certificates
+*.pem
+
+# Private working notes, deployment state and diagnostic output
+/audit/
+.env.*
+!.env.example
+*.key
+*.p12
+*.pfx
+*.log
+*.jsonl
+*.prof
+/coverage.out
+/key.txt
+/*-key.txt
+/root.crt
+/llmodelrouter-arm64
+/llmodelrouter.exe
+
+# Local release candidates
+/dist/
+/.llmr-pack-*/
