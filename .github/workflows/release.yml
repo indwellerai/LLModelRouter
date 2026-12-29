@@ -1,0 +1,74 @@
+name: Draft release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: draft-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  packages:
+    if: github.event.deleted == false
+    uses: ./.github/workflows/package.yml
+
+  draft:
+    needs: packages
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: llmodelrouter-${{ github.sha }}
+          path: packages
+      - name: Check release assets and prepare notes
+        working-directory: packages
+        shell: bash
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if ! [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Expected a stable vMAJOR.MINOR.PATCH tag"
+            exit 1
+          fi
+          source="llmodelrouter-source-$GITHUB_SHA.tar.gz"
+          assets=("$source" llmodelrouter-"$tag"-{linux,darwin}-{amd64,arm64}.tar.gz llmodelrouter-"$tag"-windows-{amd64,arm64}.zip)
+          sha256sum "${assets[@]}" | LC_ALL=C sort > ../expected
+          LC_ALL=C sort SHA256SUMS | diff -u ../expected -
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
+          python3 - "$source" "$base" "$tag" > ../notes.md <<'PY'
+          import re, sys, tarfile
+          archive, base, tag = sys.argv[1:]
+          with tarfile.open(archive) as src:
+              text = src.extractfile("llmodelrouter/CHANGELOG.md").read().decode()
+          section = text.split("\n## ", 2)[1]
+          heading, _, body = section.partition("\n")
+          if heading.split()[0] != tag[1:] or not body.strip():
+              sys.exit("Missing changelog entry for " + tag)
+          print(re.sub(r"\]\((?![a-zA-Z]+:|/|#)", "](" + base + "/", body.strip()))
+          print()
+          PY
+          cat >> ../notes.md <<EOF
+          [What's changed]($base/CHANGELOG.md) · [Getting started]($base/docs/getting-started.md) · [Security reporting]($base/SECURITY.md)
+
+          Choose Linux, macOS (darwin) or Windows and your CPU architecture.
+          [Verify the checksum]($base/docs/distribution.md) against SHA256SUMS before extracting.
+          Each package includes its SBOM, license and notices.
+
+          Corresponding source and build scripts are in **$source**.
+          [Build instructions]($base/docs/distribution.md#building-candidates) · [Source revision]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA)
+          EOF
+      - name: Create draft for the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$tag" --verify-tag --draft --title "LLModelRouter $tag" \
+            --notes-file notes.md packages/SHA256SUMS "packages/llmodelrouter-source-$GITHUB_SHA.tar.gz" \
+            packages/llmodelrouter-"$tag"-{linux,darwin}-{amd64,arm64}.tar.gz \
+            packages/llmodelrouter-"$tag"-windows-{amd64,arm64}.zip

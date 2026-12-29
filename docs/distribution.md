@@ -19,6 +19,35 @@ From the extracted directory run `./llmodelrouter version --json` or `.\llmodelr
 Then start at [Create a config](getting-started.md#2-create-a-config) in a private, writable directory.
 Keep credentials and runtime data outside the installation directory when replacing the executable.
 
+## Downloading build candidates
+
+The [Verify packages workflow](../.github/workflows/package.yml) runs on pushes to
+`main` and can also be started manually. In GitHub Actions, open **Verify packages**,
+select a successful run for the desired commit, and download `llmodelrouter-<commit>`
+from **Artifacts** within 14 days.
+
+Unzip the bundle before checking its manifest. It contains six standalone archives,
+the matching source archive and `SHA256SUMS`. Each standalone archive includes its
+own SBOM. The workflow checks all seven digests, runs the Linux AMD64 binary to
+verify its revision and smoke-tests the container. Check the separate CI results
+for that same commit before using a candidate.
+
+## Drafting a GitHub Release
+
+1. Review the changelog and confirm CI passed for the intended commit. Use a
+   stable version tag matching the application version, for example `v1.0.0`.
+2. Pushing the tag starts [Draft release](../.github/workflows/release.yml).
+   It rebuilds the tagged commit using **Verify packages**. The draft job
+   checks the exact filenames, digests and current tag target before creating
+   a draft with release notes, six packages, corresponding source and checksums.
+3. In **Releases**, review the draft, edit the linked summary to highlight
+   changes and limitations, and complete the distribution review below.
+   Only an authorized maintainer should select **Publish release**.
+
+The workflow never publishes automatically. If an upload fails, check for a
+partial draft before retrying. Review and remove an incomplete draft manually
+if necessary. Never move a published tag. Use a new version for corrections.
+
 ## Building candidates
 
 Use a Unix host with Python 3.9+, POSIX sh, Git and the Go toolchain required by go.mod already installed.
@@ -61,5 +90,5 @@ compare manifests. Confirm the extracted executable runs on each target before a
   certificate package and exact bundle digest. If they change, verify the new source archive, licenses and
   origin before updating Dockerfile and licenses/CA-BUNDLE.txt together.
 - Verify the exact image on each target. Test deployment and recovery separately.
-- Run the repository checks and review the release contents. The manual packaging workflow checks artifacts
-  on an ephemeral runner. It creates no tag, release, upload or deployment. Signing and publication are separate.
+- Run the repository checks and review the release contents. Branch builds save temporary Actions artifacts.
+  Version tags also create drafts. Signing, publication and deployment remain separate steps.
