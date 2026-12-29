@@ -1,112 +1,84 @@
 # <img src="web/favicon.svg" alt="" width="44" height="44" align="absmiddle"> LLModelRouter
 
-[![Source v1.0.0 unreleased](https://img.shields.io/badge/source-v1.0.0%20unreleased-475569)](CHANGELOG.md)
+[![Latest release](https://img.shields.io/github/v/release/indwellerai/LLModelRouter)](https://github.com/indwellerai/LLModelRouter/releases/latest)
+[![CI](https://github.com/indwellerai/LLModelRouter/actions/workflows/ci.yml/badge.svg)](https://github.com/indwellerai/LLModelRouter/actions/workflows/ci.yml)
+[![Source v1.0.0](https://img.shields.io/badge/source-v1.0.0-475569)](https://github.com/indwellerai/LLModelRouter/tree/v1.0.0)
 [![Go 1.27.5 or newer](https://img.shields.io/badge/Go-1.27.5%2B-007d9c?logo=go&logoColor=white)](docs/development.md)
 [![License AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-236b52)](LICENSE)
 
-A small, fast router for OpenAI-compatible model servers, built for teams.
-It's one Go binary with no dependencies beyond the standard library and no database.
-The web interface is built in.
+**One OpenAI-compatible endpoint for your team's inference servers.**
 
-**v1.0.0 · Unreleased source candidate.** Start on a trusted private network.
-[Report a security issue privately](SECURITY.md).
+LLModelRouter is a self-hosted LLM gateway for vLLM, SGLang, llama.cpp, Ollama and
+other servers that speak the OpenAI API. Run one Go binary with a built-in dashboard
+and no external database.
 
-```
-clients (SDKs, Open WebUI, coding agents, scripts)
-            │  one base URL + a per-person API key
-            ▼
-      ┌───────────────┐ health checks + engine metrics (vLLM, SGLang, llama.cpp)
-      │ LLModelRouter │────────────────────────────────────────────┐
-      └───────────────┘                                            │
-        │    │    │   least-busy routing, priority tiers,          │
-        ▼    ▼    ▼   failover, fallbacks                          ▼
-     vLLM  llama.cpp  Ollama / cloud APIs / Whisper …        /metrics, /v1/models
-```
+[Download](#download) · [Try it without a GPU](#quick-start) · [Connect a real backend](docs/getting-started.md) · [API reference](docs/api.md) · [Documentation](#documentation)
 
-## What it does
+![LLModelRouter dashboard showing 30 days of synthetic token usage, traffic by model and four mock backends](docs/assets/dashboard.png)
 
-- **One endpoint for every model:** `http://host:4000/v1` works with OpenAI SDKs and tools, for the endpoints it serves
-  ([the list](docs/api.md#client-api-v1)).
-  It handles chat, completions, embeddings, responses, audio (including multipart Whisper uploads) and images, and
-  batch operations for authorized keys ([batches](docs/batches.md)).
-- **Try models on your own traffic:** canary and shadow routing, replaying logged requests on another model with the
-  answers side by side, and ratings from apps (`/v1/feedback`) ([replay and feedback](docs/replay-and-feedback.md)).
-- **Per-person API keys:**
-  - Stored hashed.
-  - Optional model allowlists.
-  - Daily and monthly token quotas.
-  - Requests-per-minute and concurrency limits.
-  - Optional request/response logging for debugging.
-- **Routing:**
-  - Least-busy backend first, using the router's own in-flight count plus the engine's queue.
-  - Priority tiers and spill-over (local first, cloud when busy).
-  - Automatic failover and cooldown.
-  - Model fallbacks.
-  - Draining backends for maintenance.
-  - Router-wide admission limits and per-server concurrency caps, with capacity set by the operator.
-- **Health checks and engine metrics:** vLLM, SGLang and llama.cpp `/metrics` are scraped for throughput, queue
-  depth, KV cache, TTFT and finish reasons: every 5s while an engine has work, every 15s while it's idle. The same
-  scrape is the health check; a server without metrics is checked on `/models`, at most every 15s.
-  The router's own counters are exported on `GET /metrics` for Prometheus.
-- **Advisor:** watches the last 24 hours of traffic and engine metrics, and tells you what to fix: runaway answers,
-  token-limit cut-offs, prompts outgrowing the context window, backend flags missing for features clients use, client
-  timeouts, prefix-cache misses, KV-cache preemption, model servers that crash and stay down, slow restarts, empty
-  answers, broken tool calls, retry storms, backups, clocks and disk space. Some fixes are one click. Its usage report
-  (1, 7 or 30 days, on demand) shows who uses the router, what fails and why, and how full each backend's slots were,
-  with findings such as a backend that stopped answering or one key holding every slot.
-- **Per-model request parameters:** defaults and overrides, for example turning thinking off for Qwen reasoning models.
-- **Usage and cost:** tokens, requests, errors and cost per user and model. There's a live request log,
-  full history search and CSV export.
-- **Costs and savings:** what each machine costs per token, how busy it is, and what the same traffic would have
-  cost on a cloud API.
-- **Web interface:**
-  - An overview, plus pages for models, backends, keys, usage, requests and settings.
-  - A Playground for chatting with any model.
-  - Light and dark themes, and phone layouts.
-- **Operations:**
-  - Config and keys hot-reload.
-  - Config history with one-click restore.
-  - Alerts through a webhook, ntfy, Slack, Discord or Telegram.
-  - Admin sign-in with sessions.
+*Simulated traffic on local mock servers.* [Explore the dashboard](#dashboard-tour) · [Watch the maintenance demo (21 seconds, MP4)](docs/assets/maintenance.mp4)
 
-It passes requests through with few changes:
-- the `model` name;
-- the parameters you configure (defaults, overrides, output caps);
-- engine-only fields such as `chat_template` or `priority`, which are removed unless a backend's `engine_fields` lets
-  them through.
+If two servers host the same model, your team can use one model name and one base URL.
+LLModelRouter routes requests to the least busy eligible backend using active request
+counts and engine queue data when available. You can drain a server for maintenance
+without changing client settings.
 
-Some operations aren't served: retrieving, cancelling or deleting a stored response, and `/v1` paths outside the list.
-[Compatibility](docs/api.md#compatibility) has the details.
-It never converts between API formats, so every backend must speak the OpenAI API.
+## Download
+
+Choose a **[v1.0.0 release package](https://github.com/indwellerai/LLModelRouter/releases/tag/v1.0.0)** for your machine.
+
+| System | AMD64 (x86-64) | ARM64 |
+|---|---|---|
+| Linux | [AMD64 .tar.gz](https://github.com/indwellerai/LLModelRouter/releases/download/v1.0.0/llmodelrouter-v1.0.0-linux-amd64.tar.gz) | [ARM64 .tar.gz](https://github.com/indwellerai/LLModelRouter/releases/download/v1.0.0/llmodelrouter-v1.0.0-linux-arm64.tar.gz) |
+| macOS | [Intel .tar.gz](https://github.com/indwellerai/LLModelRouter/releases/download/v1.0.0/llmodelrouter-v1.0.0-darwin-amd64.tar.gz) | [Apple silicon .tar.gz](https://github.com/indwellerai/LLModelRouter/releases/download/v1.0.0/llmodelrouter-v1.0.0-darwin-arm64.tar.gz) |
+| Windows | [AMD64 .zip](https://github.com/indwellerai/LLModelRouter/releases/download/v1.0.0/llmodelrouter-v1.0.0-windows-amd64.zip) | [ARM64 .zip](https://github.com/indwellerai/LLModelRouter/releases/download/v1.0.0/llmodelrouter-v1.0.0-windows-arm64.zip) |
+
+[Verify your archive](docs/distribution.md#using-a-standalone-archive) against
+[SHA256SUMS](https://github.com/indwellerai/LLModelRouter/releases/download/v1.0.0/SHA256SUMS) before extracting it. Start on a trusted private
+machine and review the [deployment limits](#deployment-scope) before sharing access.
+
+Prefer to build it yourself? From the repository root with Go 1.27.5 or newer,
+run `go build -o llmodelrouter .`. For Docker on Linux, see [Compose setup](docs/operations.md#docker-compose).
 
 ## Quick start
 
-Use a fresh source directory on a private machine with Go 1.27.5 or newer, Bash and curl.
-With a [standalone package](docs/distribution.md), skip the build. This exercise runs
-one router and a local echo server. No GPU or provider account is needed.
+Try the dashboard with the built-in echo server. It simulates a model named
+`qwen` locally. You don't need a GPU, model weights or a provider account.
 
-**Terminal 1** — Build and run the mock.
+Open two terminals in the same fresh, writable directory containing the executable.
+The commands below use Bash. In Windows PowerShell, use `.\llmodelrouter.exe` in
+place of `./llmodelrouter`.
+
+**1. Start the mock backend in terminal 1.**
 
 ```sh
-go build -o llmodelrouter .
 ./llmodelrouter version
 ./llmodelrouter mock -listen 127.0.0.1:9000 -models qwen
 ```
 
-**Terminal 2** — In the same directory, generate a configuration and a client key once.
+**2. Create the configuration and keys once in terminal 2.**
 
 ```sh
 ./llmodelrouter init -backend http://127.0.0.1:9000/v1 -model qwen -max-concurrent 4 -key me
 ```
 
-Save both keys privately. Before starting, change `"listen": ":4000"` in `config.json`
-to `"listen": "127.0.0.1:4000"`. The default LAN profile listens on all interfaces.
+Save the **admin key** for the dashboard and the **client key** for API requests
+privately. The default LAN profile listens on all interfaces. **Before starting
+the router**, open `config.json` and change `"listen": ":4000"` to
+`"listen": "127.0.0.1:4000"`. Then run the following in terminal 2.
 
 ```sh
 ./llmodelrouter serve
 ```
 
-**Terminal 3** — Wait for readiness, then paste the **client** key for `me` at the hidden prompt.
+**3. Send your first message.** Open [the dashboard](http://127.0.0.1:4000/),
+sign in with the admin key, and select **Playground**. Choose `qwen` and send
+`Hi`. The mock should reply `echo: Hi`. Check the request in **Overview**.
+
+<details>
+<summary>Test the API with curl instead</summary>
+
+Open a third Bash terminal. Paste the client key for `me` at the hidden prompt.
 
 ```bash
 curl -fsS http://127.0.0.1:4000/ready
@@ -117,16 +89,83 @@ printf 'Authorization: Bearer %s\n' "$router_key" | curl -fsS -H @- \
 unset router_key
 ```
 
-Look for `echo: Hi` in the response. Use the **admin** key to sign in at
-`http://127.0.0.1:4000/`. Stop the router and mock with Ctrl+C.
+Look for `echo: Hi` in the response.
 
-For a real server, follow [Getting started](docs/getting-started.md). Choose concurrency
-from measured backend capacity. For Docker on Linux, follow the
-[Compose setup](docs/operations.md#docker-compose) in a separate, clean source directory.
+</details>
+
+Stop both processes with Ctrl+C in their respective terminals. To connect a real
+backend, follow [Getting started](docs/getting-started.md) in a fresh directory.
+See [client setup](docs/getting-started.md#6-connect-clients) for the OpenAI Python
+SDK, Open WebUI, OpenCode and other clients.
+
+## What it does
+
+![Clients share one OpenAI-compatible endpoint. LLModelRouter checks keys, quotas, routing policy and available capacity before selecting a configured backend.](docs/assets/architecture.svg)
+
+| Task | How LLModelRouter helps |
+|---|---|
+| [Share GPU capacity](docs/routing.md) | Set concurrency caps, priority tiers and failover rules. Keep traffic local or explicitly configure cloud spillover. |
+| [Control access](docs/keys-and-limits.md) | Give each person or application a key with model allowlists, request limits and daily or monthly token quotas. |
+| [Watch your servers](docs/observability.md) | Track queue depth, time to first token, throughput and KV cache pressure where engines report them. Export metrics to Prometheus and configure alerts. |
+| [Compare models](docs/replay-and-feedback.md) | Route a share of traffic to a canary, shadow requests or replay logged prompts and compare answers side by side. |
+| [Understand costs](docs/web-ui.md) | Review requests, errors, tokens and costs by user and model. Compare local costs with estimated cloud costs. |
+| [Manage changes](docs/configuration.md) | Reload keys and configuration while running, review configuration history and restore earlier settings. |
+
+### Diagnose problems with Advisor
+
+Why are answers getting cut off? Is one API key occupying every available slot?
+[Advisor](docs/advisor.md) checks the last 24 hours of traffic and engine metrics,
+shows the evidence behind each finding and suggests a fix. You decide whether to
+apply changes. For longer trends, generate a usage report covering 1, 7 or 30 days.
+
+## Dashboard tour
+
+These captures show the built-in UI using fictional teams, generated usage history
+and local echo servers. The model names are examples. The timings, traffic volumes
+and replay results illustrate the interface and should not be used as benchmarks.
+
+[Watch the maintenance demo (MP4)](docs/assets/maintenance.mp4) to see one backend
+drain, a second backend stream a reply under the same model name, and the first
+return to service.
+
+<details>
+<summary>Explore seven dashboard views</summary>
+
+| [Model routing](docs/assets/models.png) | [Backend health](docs/assets/backends.png) |
+|---|---|
+| ![Two backends serving one model with individual concurrency caps](docs/assets/models.png) | ![Engine throughput, running requests and cache usage](docs/assets/backends.png) |
+| [Advisor](docs/assets/advisor.png) | [Usage](docs/assets/usage.png) |
+| ![Advisor explains why answers hit the output token limit](docs/assets/advisor.png) | ![Daily token consumption and totals by demo key](docs/assets/usage.png) |
+| [Requests](docs/assets/requests.png) | [Playground](docs/assets/playground.png) |
+| ![Live request list with status, token counts and serving backend](docs/assets/requests.png) | ![Two streamed echo replies with timing and routing details](docs/assets/playground.png) |
+
+**[Replay comparison](docs/assets/replays.png)**
+
+![Five requests replayed on a second echo server with matching replies and latency summaries](docs/assets/replays.png)
+
+</details>
+
+## API compatibility
+
+The [client API](docs/api.md#client-api-v1) supports chat, completions, responses,
+embeddings, audio, images and [batch operations](docs/batches.md) for authorized
+keys. Each backend must implement the OpenAI-compatible operation you call.
+LLModelRouter does not translate between provider protocols.
+
+The router can rewrite model names, apply parameter defaults and overrides, and cap
+output length. It removes engine-specific fields such as `chat_template` and
+`priority` unless explicitly allowed by `engine_fields`. Retrieving, cancelling
+and deleting stored responses are unsupported. Check the [compatibility notes](docs/api.md#compatibility)
+before switching a client.
 
 ## Deployment scope
 
-Use a single router with private storage. Review every backend, fallback, canary, shadow
+Run a single router with private storage on a trusted network. This release has
+not been qualified for direct internet exposure or production GPU workloads.
+Test capacity limits, cancellation and recovery on your hardware before relying
+on it for production traffic.
+
+Review every backend, fallback, canary, shadow
 and replay destination before routing confidential data. Configuring a cloud destination
 can send requests off your network and incur charges. Review [security](docs/security.md)
 before enabling content logging or external alerts.
@@ -153,12 +192,6 @@ before enabling content logging or external alerts.
 | [Development](docs/development.md) | Building, tests, mock backends and UI checks. See `tools/README.md` in the source checkout for the tool guide. |
 | [Changelog](CHANGELOG.md) | What changed in each version |
 | [Security reporting](SECURITY.md) | How to contact the maintainer privately |
-
-## Status
-
-Run `llmodelrouter version` to identify the build. See [development](docs/development.md) for local checks.
-The current candidate has not been qualified for public internet access or production GPU workloads.
-Verify your deployment, capacity limits and recovery procedures before using it with sensitive data or paid backends.
 
 ## Community
 

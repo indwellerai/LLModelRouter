@@ -21,6 +21,9 @@ DOCS = ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md", "web/favicon
         "SUPPORT.md", "licenses/Unicode.txt",
         "deploy/Caddyfile.example", "deploy/config.team.example.json", "deploy/gw",
         "deploy/llmodelrouter.service")
+# Local media linked from the packaged README. Keep the list explicit.
+README_MEDIA = """dashboard.png architecture.svg maintenance.mp4 models.png backends.png
+advisor.png usage.png requests.png playground.png replays.png""".split()
 GUIDES = """advisor api architecture batches configuration development distribution
 getting-started keys-and-limits observability operations production replay-and-feedback
 routing security web-ui""".split()
@@ -140,6 +143,9 @@ def main():
         ready.mkdir()
         run("sh", "tools/go-notices.sh", tmp / "licenses")
         notices = {n: Path(n).read_bytes() for n in DOCS}
+        for name in README_MEDIA:
+            media = Path("docs/assets", name)
+            notices[media.as_posix()] = media.read_bytes()
         for guide in GUIDES:
             p = Path("docs", guide + ".md")
             notices[p.as_posix()] = p.read_bytes()

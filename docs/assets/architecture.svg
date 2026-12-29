@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="386" viewBox="0 0 1200 386" role="img" aria-labelledby="title desc">
+  <title id="title">How LLModelRouter routes inference requests</title>
+  <desc id="desc">Clients share one OpenAI-compatible base URL. The gateway checks keys and limits, then routes by model, health and capacity to a configured local or optional remote backend.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path fill="#243ed5" d="M0 0 10 5 0 10z"/></marker>
+  </defs>
+  <rect width="1200" height="386" fill="#f2f5fd" rx="20"/>
+  <g font-family="Arial,Helvetica,sans-serif" text-anchor="middle" fill="#142149">
+    <g font-size="16" font-weight="bold" letter-spacing="2" fill="#49567b">
+      <text x="178" y="47">CLIENTS</text>
+      <text x="578" y="47">ONE GATEWAY</text>
+      <text x="1000" y="47">INFERENCE SERVERS</text>
+    </g>
+    <g fill="#fff" stroke="#c9d3f1" stroke-width="2">
+      <rect x="36" y="100" width="284" height="206" rx="16"/>
+      <rect x="832" y="75" width="336" height="74" rx="14"/>
+      <rect x="832" y="166" width="336" height="74" rx="14"/>
+      <rect x="832" y="257" width="336" height="74" rx="14" stroke-dasharray="7 5"/>
+    </g>
+    <g fill="none" stroke="#243ed5" stroke-width="3" marker-end="url(#arrow)">
+      <path d="M320 203 H400"/>
+      <path d="M748 203 C795 203 774 112 826 112"/>
+      <path d="M748 203 H826"/>
+      <path d="M748 203 C795 203 774 294 826 294" stroke-dasharray="6 5"/>
+    </g>
+    <g font-size="22">
+      <text x="178" y="154">OpenAI SDKs</text>
+      <text x="178" y="210">Open WebUI</text>
+      <text x="178" y="266">Agents and scripts</text>
+      <text x="1000" y="120">vLLM or SGLang</text>
+      <text x="1000" y="211">llama.cpp or Ollama</text>
+      <text x="1000" y="302">Optional cloud API</text>
+    </g>
+    <rect x="406" y="75" width="342" height="256" rx="18" fill="#1028bd"/>
+    <g fill="#fff">
+      <text x="577" y="131" font-size="31" font-weight="bold">LLModelRouter</text>
+      <path d="M448 157 H706" stroke="#7186ff"/>
+      <g font-size="21">
+        <text x="577" y="198">Keys and quotas</text>
+        <text x="577" y="241">Model and routing policy</text>
+        <text x="577" y="284">Health and capacity</text>
+      </g>
+    </g>
+  </g>
+</svg>
