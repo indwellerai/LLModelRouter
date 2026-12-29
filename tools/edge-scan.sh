@@ -7,7 +7,7 @@
 # yet past; the waivers are for one digest, the one pinned. Caddy is never
 # run: its binary is copied out of a created container. (the engineering audit's SUPPLY-002: the edge was pinned but not scanned.)
 #
-#   tools/edge-scan.sh            needs docker, go and python3
+#   tools/edge-scan.sh            needs docker, tar, go, python3 and Docker Hub access
 set -euo pipefail
 cd "$(dirname "$0")/.."
 waivers=deploy/caddy-waivers.txt
@@ -23,20 +23,52 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/edge-scan.XXXXXX")
 cleanup() { s=$?; rm -rf "$work"; exit "$s"; }
 trap cleanup EXIT
 echo "== $image"
-for platform in linux/arm64 linux/amd64; do
-  arch=${platform#*/}
-  name="edge-scan-$arch-$$"
-  docker create --quiet --platform "$platform" --name "$name" "$image" >/dev/null
-  docker cp --quiet "$name:/usr/bin/caddy" "$work/caddy-$arch" || { docker rm "$name" >/dev/null; exit 1; }
-  docker rm "$name" >/dev/null
+# Pull each child digest separately. Some Docker stores cannot bind the
+# same index digest to two different local platforms. Verify the raw index
+# against the Compose pin before trusting any child descriptor.
+python3 - "$digest" > "$work/platforms" <<'PY'
+import hashlib, json, re, sys
+from urllib.request import Request, urlopen
+
+digest = sys.argv[1]
+auth = "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/caddy:pull"
+with urlopen(auth, timeout=30) as response:
+    token = json.load(response)["token"]
+request = Request("https://registry-1.docker.io/v2/library/caddy/manifests/" + digest,
+                  headers={"Authorization": "Bearer " + token,
+                           "Accept": "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json"})
+with urlopen(request, timeout=30) as response:
+    data = response.read()
+if "sha256:" + hashlib.sha256(data).hexdigest() != digest:
+    sys.exit("FAIL: Caddy index digest mismatch")
+manifests = json.loads(data)["manifests"]
+for arch in ("arm64", "amd64"):
+    matches = [m["digest"] for m in manifests
+               if m.get("platform", {}).get("os") == "linux"
+               and m["platform"].get("architecture") == arch]
+    if len(matches) != 1 or not re.fullmatch(r"sha256:[a-f0-9]{64}", matches[0]):
+        sys.exit(f"FAIL: expected one pinned Caddy manifest for linux/{arch}")
+    print(arch, matches[0])
+PY
+while read -r arch child <&3; do
+  platform="linux/$arch"
+  echo "  $platform: $child"
+  id=$(docker create --quiet --platform "$platform" "caddy@$child" </dev/null)
+  # Stream just the bytes so the host need not restore Linux capability xattrs.
+  docker cp "$id:/usr/bin/caddy" - | tar -xOf - > "$work/caddy-$arch" || { docker rm "$id" >/dev/null; exit 1; }
+  docker rm "$id" >/dev/null
+  go version -m "$work/caddy-$arch" > "$work/build-$arch"
+  grep -Eq "[[:space:]]GOARCH=$arch$" "$work/build-$arch" &&
+    grep -Eq '[[:space:]]GOOS=linux$' "$work/build-$arch" ||
+    { echo "FAIL: unexpected Caddy binary for $platform" >&2; exit 1; }
   echo "  $platform: $(go version "$work/caddy-$arch" | sed 's/^[^:]*: //')"
   # Exit 3 is "vulnerabilities found": judged below against the waivers.
   rc=0
   go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 -mode=binary -format json "$work/caddy-$arch" \
     > "$work/scan-$arch.json" || rc=$?
   [ "$rc" = 0 ] || [ "$rc" = 3 ] || { echo "FAIL: govulncheck exited $rc on $platform" >&2; exit 1; }
-done
-python3 - "$waivers" "$work"/scan-*.json <<'EOF'
+done 3< "$work/platforms"
+python3 - "$waivers" "$work/scan-arm64.json" "$work/scan-amd64.json" <<'EOF'
 import datetime, json, re, sys
 waivers_file, scans = sys.argv[1], sys.argv[2:]
 today = datetime.date.today()

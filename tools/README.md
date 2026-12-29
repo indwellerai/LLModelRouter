@@ -29,7 +29,7 @@ These measurements describe the mock workload. Qualify each real engine separate
 | `tools/check.sh` | Checks Go version, formatting, vet, race tests and a Linux ARM64 build. | POSIX shell, `sort -V`, Go and a C compiler on a host supporting the race detector. |
 | `tools/check.sh linux` | Runs vet and race tests inside a Linux container. | Docker and tar with `--no-xattrs` and `--no-fflags` support. May pull the Go image. |
 | `tools/fuzz.sh 2` | Runs each Go fuzz target for two seconds. The default is ten seconds per target. | Shell and Go. Failures can create regression inputs. See [fuzz testing](../docs/development.md#fuzz-regression-inputs). |
-| `tools/edge-scan.sh` | Scans the pinned Caddy binaries for Linux ARM64 and AMD64 against the [reviewed waivers](../deploy/caddy-waivers.txt). | Bash, Docker, Go and Python. May download images, the scanner and vulnerability data. |
+| `tools/edge-scan.sh` | Scans the pinned Caddy binaries for Linux ARM64 and AMD64 against the [reviewed waivers](../deploy/caddy-waivers.txt). | Bash, Docker, tar, Go and Python. Requires direct Docker Hub access to verify the pinned index and select each platform digest. May download images, the scanner and vulnerability data. |
 | `tools/check.sh full` | Combines the local and Linux checks, scans the source and container binary, scans Caddy and runs the fuzz suite. | All of the above, Docker builds and network access for dependencies and vulnerability data. |
 
 Use a clean checkout and a trusted Docker daemon for `linux` and `full`.
